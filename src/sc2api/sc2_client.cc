@@ -92,6 +92,8 @@ public:
     std::vector<PowerSource> power_sources_;
     std::vector<Effect> effects_;
     std::vector<ActionError> action_errors_;
+    // Refusals from action replies since the last observation.
+    std::vector<ActionError> queued_action_errors_;
     std::vector<UpgradeID> upgrades_;
     std::vector<UpgradeID> upgrades_previous_;
     std::vector<ChatMessage> chat_;
@@ -621,8 +623,11 @@ bool ObservationImp::UpdateObservation() {
         chat_.push_back({message.player_id(), message.message()});
     }
 
-    action_errors_.clear();
-    action_errors_.reserve(response_->action_errors_size());
+    // Refusals the game returned when the actions were sent, then those it
+    // raised while executing them during the step.
+    action_errors_ = std::move(queued_action_errors_);
+    queued_action_errors_.clear();
+    action_errors_.reserve(action_errors_.size() + response_->action_errors_size());
     for (const auto& error : response_->action_errors()) {
         action_errors_.push_back({error.unit_tag(), static_cast<uint32_t>(error.ability_id()),
                                   static_cast<uint32_t>(error.result())});
@@ -1458,6 +1463,12 @@ public:
     bool Ping() override;
 
     GameResponsePtr WaitForResponse() override;
+    void QueueActionErrors(const std::vector<ActionError>& errors) override {
+        if (observation_imp_) {
+            observation_imp_->queued_action_errors_.insert(observation_imp_->queued_action_errors_.end(),
+                                                           errors.begin(), errors.end());
+        }
+    }
     void SetProcessInfo(const ProcessInfo& pi) override;
     const ProcessInfo& GetProcessInfo() const override;
 

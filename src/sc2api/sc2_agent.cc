@@ -1,5 +1,7 @@
 #include "sc2_agent.h"
 
+#include <algorithm>
+
 #include "sc2_control_interfaces.h"
 #include "sc2_interfaces.h"
 #include "sc2_unit.h"
@@ -80,8 +82,34 @@ void ActionImp::SendActions() {
         }
     }
 
+    // Keep the request: the reply has one result per action, in order.
+    GameRequestPtr sent = request_actions_;
     request_actions_ = nullptr;
-    control_.WaitForResponse();
+    GameResponsePtr response = control_.WaitForResponse();
+    if (!response || !response->has_action() || !sent || !sent->has_action()) {
+        return;
+    }
+
+    const SC2APIProtocol::RequestAction& actions = sent->action();
+    const auto& results = response->action().result();
+    std::vector<ActionError> errors;
+    for (int i = 0, e = std::min(results.size(), actions.actions_size()); i < e; ++i) {
+        const SC2APIProtocol::ActionResult result = static_cast<SC2APIProtocol::ActionResult>(results.Get(i));
+        if (result == SC2APIProtocol::ActionResult::Success) {
+            continue;
+        }
+        const SC2APIProtocol::Action& action = actions.actions(i);
+        if (!action.has_action_raw() || !action.action_raw().has_unit_command()) {
+            continue;
+        }
+        const SC2APIProtocol::ActionRawUnitCommand& command = action.action_raw().unit_command();
+        for (auto tag : command.unit_tags()) {
+            errors.push_back({tag, AbilityID(command.ability_id()), static_cast<uint32_t>(result)});
+        }
+    }
+    if (!errors.empty()) {
+        control_.QueueActionErrors(errors);
+    }
 }
 
 void ActionImp::ToggleAutocast(Tag unit_tag, AbilityID ability) {

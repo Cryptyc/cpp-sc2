@@ -42,6 +42,10 @@ public:
 
     // General.
     virtual GameResponsePtr WaitForResponse() = 0;
+    // Commands the game refused in its reply to an action request. They are
+    // reported with the next observation's action errors.
+    virtual void QueueActionErrors(const std::vector<ActionError>& /*errors*/) {
+    }
     virtual void SetProcessInfo(const ProcessInfo& pi) = 0;
     virtual const ProcessInfo& GetProcessInfo() const = 0;
 
